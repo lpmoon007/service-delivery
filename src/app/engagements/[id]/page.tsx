@@ -4,8 +4,6 @@ import { notFound } from "next/navigation";
 import { CoordinationDoc } from "@/components/CoordinationDoc";
 import { currentProfile, getEngagement } from "@/lib/db";
 import { isSupabaseConfigured } from "@/lib/env";
-import { derivedResourceValues } from "@/lib/generate";
-import { findEngagement, generated } from "@/fixtures/registry";
 
 export const dynamic = "force-dynamic";
 
@@ -15,28 +13,26 @@ export default async function EngagementPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-
-  if (!isSupabaseConfigured) {
-    const fixture = findEngagement(id);
-    if (!fixture) notFound();
-    const g = generated(fixture);
-    return (
-      <CoordinationDoc
-        engagement={g}
-        resourceValues={{
-          ...derivedResourceValues(g.resources),
-          ...fixture.resourceValues,
-        }}
-        costs={fixture.costs}
-        audience="contractor"
-      />
-    );
-  }
+  if (!isSupabaseConfigured) notFound();
 
   const [detail, profile] = await Promise.all([getEngagement(id), currentProfile()]);
   // getEngagement returns null both for "no such engagement" and "not yours".
   // Keeping them indistinguishable is deliberate.
   if (!detail) notFound();
+
+  if (!detail.generated) {
+    return (
+      <main>
+        <nav className="crumbs no-print">
+          <Link href="/">Board</Link> / <Link href={`/engagements/${id}/work`}>Tasks</Link>
+        </nav>
+        <h1>{detail.row.client_name}</h1>
+        <p className="err">
+          <strong>No coordination doc yet.</strong> {detail.generationError}
+        </p>
+      </main>
+    );
+  }
 
   const costs: Record<string, { amount?: number; note?: string }> = {};
   for (const c of detail.costs) {
@@ -49,7 +45,7 @@ export default async function EngagementPage({
   return (
     <>
       <nav className="crumbs no-print">
-        <Link href="/">Engagements</Link> / <Link href={`/engagements/${id}/work`}>Tasks</Link>
+        <Link href="/">Board</Link> / <Link href={`/engagements/${id}/work`}>Tasks</Link>
         {profile?.role === "owner" && (
           <>
             {" / "}

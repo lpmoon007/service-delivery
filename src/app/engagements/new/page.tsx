@@ -16,7 +16,7 @@ export default async function NewEngagementPage() {
     return (
       <main>
         <nav className="crumbs">
-          <Link href="/">Engagements</Link>
+          <Link href="/">Board</Link>
         </nav>
         <h1>Owner only</h1>
         <p className="band">New clients are added by the owner.</p>
@@ -27,7 +27,7 @@ export default async function NewEngagementPage() {
   return (
     <main>
       <nav className="crumbs">
-        <Link href="/">Engagements</Link> / New
+        <Link href="/">Board</Link> / New
       </nav>
       <h1>Add a client</h1>
       <p className="sub">

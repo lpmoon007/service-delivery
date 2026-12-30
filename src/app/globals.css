@@ -122,3 +122,30 @@ datalist{display:none}
 .letter ol,.letter ul{margin:0 0 12px;padding-left:22px}
 .letter li{margin:0 0 6px}
 .letter .signoff{margin-top:24px;line-height:1.7}
+
+/* ------------------------------------------------------- exception board -- */
+.exc{list-style:none;padding:0;margin:0 0 20px}
+.exc li{display:flex;gap:10px;align-items:baseline;padding:8px 12px;border-left:4px solid var(--line);
+  border-bottom:1px solid var(--line);font-size:14px}
+.exc li.red{border-left-color:#b3261e;background:#fbe4e4}
+.exc li.amber{border-left-color:var(--warn);background:var(--warnbg)}
+.exc li a{font-weight:bold;text-decoration:none;white-space:nowrap}
+.exc li .msg{flex:1}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]) .exc li.red{background:#3a1f1f}
+}
+.calm{border-left:4px solid #14652c;background:#e8f5ec;padding:10px 14px;margin:0 0 16px;font-size:14px}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .calm{background:#17301f} }
+table.cal td.t{width:110px}
+.sync{display:inline-flex;flex-direction:column;gap:4px;margin-left:12px;vertical-align:middle}
+.sync p{margin:0;padding:0}
+.toprow{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.activity details{border-bottom:1px solid var(--line);padding:6px 0}
+.activity summary{cursor:pointer}
+.activity summary .t{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+.activity-body{white-space:pre-wrap;font:13px/1.5 inherit;background:var(--band);padding:10px 12px;
+  border-radius:4px;margin:8px 0 4px;max-height:420px;overflow:auto}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 18px;margin:0 0 16px;font-size:14px}
+.kv div span{display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.err{border-left:4px solid #b3261e;background:#fbe4e4;padding:12px 14px;margin:0 0 16px}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .err{background:#3a1f1f} }

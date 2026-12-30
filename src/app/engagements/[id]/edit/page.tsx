@@ -38,11 +38,15 @@ export default async function EditPage({ params }: { params: Promise<{ id: strin
   return (
     <main>
       <nav className="crumbs">
-        <Link href="/">Engagements</Link> / <Link href={`/engagements/${id}`}>Coordination doc</Link>{" "}
+        <Link href="/">Board</Link> / <Link href={`/engagements/${id}`}>Coordination doc</Link>{" "}
         / <Link href={`/engagements/${id}/work`}>Tasks</Link>
       </nav>
       <h1>Edit {detail.row.client_name}</h1>
-      <p className="sub">{detail.program.name}</p>
+      <p className="sub">
+        {detail.program?.name ?? (
+          <strong>No service chosen{detail.row.hubspot_program ? ` (HubSpot says ${detail.row.hubspot_program})` : ""}</strong>
+        )}
+      </p>
       <EngagementForm row={detail.row} program={detail.program} programs={programs} />
     </main>
   );

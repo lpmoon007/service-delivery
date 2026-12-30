@@ -19,6 +19,17 @@ export type AppRole = "owner" | "coordinator" | "logistics" | "technician" | "co
 export type EngagementStatus = "planning" | "confirmed" | "delivered" | "closed" | "cancelled";
 export type TaskStatus = "not_started" | "in_progress" | "done" | "na";
 export type CostVisibility = "contractor" | "owner";
+export type MaterialState =
+  | "needed"
+  | "ordered"
+  | "shipped"
+  | "arrived"
+  | "packed"
+  | "on_site"
+  | "na";
+export type ContactKind = "client" | "venue" | "charity" | "crew" | "vendor" | "other";
+export type ActivityKind = "email" | "note" | "meeting" | "call";
+export type SyncStatus = "running" | "ok" | "failed";
 /** Who performs a task, in the program template's vocabulary. */
 export type TaskRole = "JC" | "coordinator" | "logistics" | "technician" | "all";
 
@@ -49,17 +60,94 @@ export type EngagementRow = {
   id: string;
   hubspot_deal_id: string | null;
   client_name: string;
-  program_id: string;
-  delivery_date: string;
+  /** Null when the deal's program has no template yet. See hubspot_program. */
+  program_id: string | null;
+  /** Null only while date_pending is true; the database enforces that. */
+  delivery_date: string | null;
+  date_pending: boolean;
   status: EngagementStatus;
   params: Partial<EngagementParams>;
   ros_overrides: RunOfShowOverrides;
   venue_name: string | null;
   venue_address: string | null;
+  event_city: string | null;
+  attendee_count: number | null;
+  charity_partner: string | null;
+  charity_confirmed: boolean;
+  lead_name: string | null;
+  hubspot_program: string | null;
+  hubspot_closed_at: string | null;
+  hubspot_synced_at: string | null;
+  sales_notes: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
 }
+
+export type EngagementContactRow = {
+  id: string;
+  engagement_id: string;
+  kind: ContactKind;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  title: string | null;
+  organization: string | null;
+  is_primary: boolean;
+  notes: string | null;
+  hubspot_contact_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type EngagementActivityRow = {
+  id: string;
+  engagement_id: string;
+  hubspot_id: string;
+  kind: ActivityKind;
+  occurred_at: string;
+  direction: string | null;
+  subject: string | null;
+  from_address: string | null;
+  to_address: string | null;
+  body: string | null;
+  created_at: string;
+};
+
+export type EngagementMaterialRow = {
+  id: string;
+  engagement_id: string;
+  source_key: string | null;
+  item: string;
+  quantity: number | null;
+  unit: string | null;
+  vendor: string | null;
+  state: MaterialState;
+  needed_by: string | null;
+  order_date: string | null;
+  tracking_number: string | null;
+  carrier: string | null;
+  tracking_url: string | null;
+  cost: number | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SyncRunRow = {
+  id: string;
+  source: string;
+  started_at: string;
+  finished_at: string | null;
+  status: SyncStatus;
+  deals_seen: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  error: string | null;
+  detail: unknown;
+  run_by: string | null;
+};
 
 export type EngagementTaskRow = {
   id: string;
@@ -127,7 +215,7 @@ export type EngagementAssignmentRow = {
 export type EngagementPnlRow = {
   engagement_id: string;
   client_name: string;
-  delivery_date: string;
+  delivery_date: string | null;
   client_fee: number | null;
   direct_cost: number;
   gross_margin: number | null;
@@ -196,6 +284,10 @@ export interface Database {
       engagement_resources: Table<EngagementResourceRow, EngagementChild>;
       engagement_costs: Table<EngagementCostRow, EngagementChild>;
       engagement_staff: Table<EngagementStaffRow, EngagementChild>;
+      engagement_contacts: Table<EngagementContactRow, EngagementChild>;
+      engagement_activity: Table<EngagementActivityRow, EngagementChild>;
+      engagement_materials: Table<EngagementMaterialRow, EngagementChild>;
+      sync_runs: Table<SyncRunRow>;
     };
     Views: {
       engagement_pnl: { Row: EngagementPnlRow; Relationships: [] };
@@ -206,6 +298,7 @@ export interface Database {
       engagement_status: EngagementStatus;
       task_status: TaskStatus;
       cost_visibility: CostVisibility;
+      material_state: MaterialState;
     };
   };
 }

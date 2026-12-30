@@ -71,9 +71,13 @@ programs/build-a-dream.json     the program template
 src/lib/expr.ts                 small safe expression language for formulas
 src/lib/generate.ts             the engine
 src/lib/types.ts                template and output types
-src/fixtures/known-events.ts    the two real events plus their printed times
+src/fixtures/known-events.ts    the two real events plus their printed times (tests only)
+src/lib/hubspot.ts              read-only HubSpot client
+src/lib/sync.ts                 Closed Won deals -> engagements, one way
+src/lib/exceptions.ts           what needs a human: the board and the digest read this
+src/lib/digest.ts               the morning email, text and HTML
 src/components/CoordinationDoc  the generated document
-supabase/migrations/0001_init.sql   schema, RLS, P&L view
+supabase/migrations/            schema, RLS, P&L view; 0004 adds materials, contacts, sync runs
 ```
 
 ### Why a hand-written expression parser
@@ -112,25 +116,22 @@ npm install
 npm test            # the engine, against both real events
 npm run typecheck
 npm run dev         # http://localhost:3000
-npm run seed:sql    # regenerate supabase/seed/0002_seed.sql
+npm run seed:sql    # regenerate supabase/seed/0003_programs.sql
 ```
 
-With no Supabase configured the app runs in **fixture-preview mode**: `/` lists
-the two regression fixtures and `/engagements/ledgebrook` renders the
-coordination doc from the template alone. Nothing is gated and no database is
-needed, so the engine can be worked on offline.
+With no Supabase configured every data page shows a configuration error. There
+is no demo data in the app: a board that looks fine while connected to nothing
+is the failure this replaces.
 
 ## Connecting Supabase
 
 1. Copy `.env.example` to `.env.local` and fill in
    `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The URL is already there.
-2. Run `supabase/migrations/0001_init.sql` in the SQL editor. Tables, policies,
-   the P&L view. If your database was created from the very first version of
-   that file, also run `supabase/migrations/0002_task_role_vocabulary.sql`; it
-   is idempotent, so running it on a current database is a no-op.
-3. Run `supabase/seed/0002_seed.sql`. One program, five engagements, 205 tasks,
-   30 resource slots, 60 cost lines. Idempotent, so re-running after a template
-   change re-dates tasks without resetting a status a contractor already set.
+2. Run `supabase/migrations/0001_init.sql`, `0002`, `0003` and `0004` in the
+   SQL editor, in order. All idempotent; re-running one on a current database is
+   a no-op.
+3. Run `supabase/seed/0003_programs.sql`. Six program templates. Engagements are
+   not seeded: press **Pull closed deals from HubSpot** on the board.
 4. Create yourself in Authentication -> Users, then run the owner-bootstrap
    statement commented at the bottom of the seed file. **Until that profile row
    exists with `role = 'owner'`, `is_owner()` is false and every policy will
@@ -147,40 +148,26 @@ contractor.
 
 ## Status
 
-Done and verified:
+Done and verified locally (`npm test`, `npm run typecheck`, `npx next build`):
 
-- The generation engine, validated against both real events. 60 tests.
-- The Build A Dream template.
-- The coordination doc renderer, contractor and owner audiences.
-- Schema with row-level security and the owner-only P&L view.
-- Supabase browser, server and middleware clients; magic-link sign-in; session
-  refresh and route gating.
-- Database reads with fixture fallback, and `materializeEngagement` to write the
-  generated tasks, resource slots and cost lines.
-- Generated seed SQL for the program and the five live engagements.
-- `npm test`, `npm run typecheck`, `npx next build` clean. Routes smoke-tested
-  in fixture mode: index, both engagement docs, login, and a 404 for an unknown
-  engagement.
+- The generation engine and six program templates. Operation You Matter is a
+  DRAFT: its offsets and ratios come from the program page and two sales calls,
+  not from a delivered event, and its template says so.
+- The exception-driven board at `/`: what needs a human, then the calendar.
+  Delivered engagements leave it. Rules in `src/lib/exceptions.ts`, tested.
+- One-way HubSpot pull: Closed Won deals, their contacts and logged
+  email/notes/meetings become engagements, contacts and a read-only sales
+  thread. Owner button on the board; also run by the scheduled digest. Keyed on
+  `hubspot_deal_id`; never writes to HubSpot.
+- Materials with per-line state, needed-by, vendor, carrier and tracking.
+  Template quantities prefill the lines on regenerate.
+- Contacts a contractor needs: client (from HubSpot), venue, charity, crew.
+- `/api/digest`: pulls, then emails the exception list through Resend when
+  configured. Vercel cron at 12:00 UTC in `vercel.json`.
 
-**Not verified, and you should assume it is unproven:** every code path that
-actually talks to Supabase. The environment this was built in blocks
-`*.supabase.co` at the egress proxy, so no query, no policy and no magic link
-has run against a live project. The first person to run step 2 above is also
-the first person to test it.
+Not verified: anything against the live database after migration 0004. The
+migration has to be run by hand in the SQL editor; the first pull after it is
+the first test of the sync against real rows.
 
-Next:
-
-- Owner screens: create an engagement, assign contractors, fill resources
-- Contractor screens: my tasks, mark done
-- HubSpot deal pull, on demand rather than automatic
-- The remaining programs, as JSON files
-- A morning digest email, which is the thing a spreadsheet cannot do
-
-## Known gaps in the Build A Dream data
-
-- Four of the five seeded engagements carry **placeholder** participant, team
-  and beneficiary counts and `beneficiary_org: "TBC"`, and are marked
-  `planning` rather than `confirmed`. Only Ledgebrook is real. McKesson may not
-  be a Build A Dream at all.
-- Floor pumps, the brief-sheet basis and the technician ratio are inferred, and
-  surface on the doc as "confirm ratio" or "confirm basis" until corrected.
+Deliberately out of scope: a client portal, invoicing, forms, scheduling, a
+sales pipeline view. See `docs/track1-deploy.md` for the deploy steps.

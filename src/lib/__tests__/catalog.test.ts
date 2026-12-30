@@ -40,11 +40,17 @@ const SAMPLES: Record<string, EngagementParams> = {
     causes: 3, rounds: 8, donation_per_win: 250, beneficiary_org: "Food Bank",
     event_start: "10:00",
   } as unknown as EngagementParams,
+  OYM: {
+    client: "Sample", program: "OYM", participants: 20, teams: 0, beneficiaries: 6,
+    mission: "Deployed", beneficiary_org: "Massachusetts National Guard Family Programs",
+    children_org: "National Guard youth", beneficiary_minors: true, beneficiary_travels: true,
+    event_start: "14:30",
+  } as unknown as EngagementParams,
 };
 
 describe("the program catalog", () => {
-  it("has the five experiences", () => {
-    expect(PROGRAMS.map((p) => p.code).sort()).toEqual(["60S", "BAD", "GOB", "HW", "IM"]);
+  it("has the six experiences", () => {
+    expect(PROGRAMS.map((p) => p.code).sort()).toEqual(["60S", "BAD", "GOB", "HW", "IM", "OYM"]);
   });
 
   it("uses unique codes and names", () => {
