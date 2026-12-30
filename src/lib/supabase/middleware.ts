@@ -4,7 +4,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isSupabaseConfigured, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/env";
 
 /** Paths reachable without a session. */
-const PUBLIC_PATHS = ["/login", "/auth/confirm", "/auth/error"];
+// /api/digest has no user: Vercel Cron calls it with CRON_SECRET, which the
+// route checks itself. Gating it here would redirect the cron to /login.
+const PUBLIC_PATHS = ["/login", "/auth/confirm", "/auth/error", "/api/digest"];
 
 /**
  * Refresh the auth session on every request and gate private paths.
