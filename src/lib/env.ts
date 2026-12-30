@@ -1,10 +1,9 @@
 /**
  * Environment access with useful failures.
  *
- * The app is deliberately runnable with no Supabase configured: the fixture
- * pages render from the JSON template alone. `isSupabaseConfigured` is what
- * decides whether a page reads the database or the fixtures, so a missing key
- * degrades to the preview rather than crashing the build.
+ * `isSupabaseConfigured` lets the build and the login page render without a
+ * database. Every data page checks it and shows a configuration error instead
+ * of content: there is no demo data in the app, by design.
  */
 
 export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";

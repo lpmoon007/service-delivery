@@ -69,7 +69,7 @@ export function buildDocContext(g: GeneratedEngagement): DocContext {
   ctx.event_start_time = formatTime(g.runOfShow.start);
   ctx.close_time = formatTime(g.runOfShow.close);
 
-  for (const id of ["arrive_venue", "depart_venue", "enter", "gear", "return", "sizing"]) {
+  for (const id of ["arrive_venue", "depart_venue", "enter", "gear", "return", "sizing", "depart_room"]) {
     const t = stepTime(g, id, "start");
     if (t) ctx[`${id}_time`] = t;
   }

@@ -13,11 +13,17 @@
 
 import { revalidatePath } from "next/cache";
 
-import { getEngagement, materializeEngagement } from "./db";
+import { currentProfile, getEngagement, materializeEngagement } from "./db";
 import { redirect } from "next/navigation";
 import { createClient } from "./supabase/server";
 import { generateEngagement, parseTime } from "./generate";
-import type { EngagementStatus, TaskStatus } from "./db-types";
+import { syncFromHubSpot } from "./sync";
+import type {
+  ContactKind,
+  EngagementStatus,
+  MaterialState,
+  TaskStatus,
+} from "./db-types";
 import type { EngagementParams, Program } from "./types";
 
 const TASK_STATUSES: TaskStatus[] = ["not_started", "in_progress", "done", "na"];
@@ -28,6 +34,34 @@ const ENGAGEMENT_STATUSES: EngagementStatus[] = [
   "closed",
   "cancelled",
 ];
+const MATERIAL_STATES: MaterialState[] = [
+  "needed",
+  "ordered",
+  "shipped",
+  "arrived",
+  "packed",
+  "on_site",
+  "na",
+];
+const CONTACT_KINDS: ContactKind[] = ["client", "venue", "charity", "crew", "vendor", "other"];
+
+function str(formData: FormData, key: string): string {
+  const v = formData.get(key);
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function money(raw: string): number | null | { error: string } {
+  if (raw === "") return null;
+  const n = Number(raw.replace(/[$,]/g, ""));
+  if (!Number.isFinite(n) || n < 0) return { error: `"${raw}" is not a valid amount` };
+  return n;
+}
+
+function isoDate(raw: string): string | null | { error: string } {
+  if (raw === "") return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return { error: `"${raw}" is not a date` };
+  return raw;
+}
 
 
 /**
@@ -203,12 +237,16 @@ export async function saveCosts(
 
   const supabase = await createClient();
   for (const u of updates) {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("engagement_costs")
       .update({ amount: u.amount, note: u.note, updated_at: new Date().toISOString() })
       .eq("id", u.id)
-      .eq("engagement_id", engagementId);
+      .eq("engagement_id", engagementId)
+      .select("id");
     if (error) return fail(error.message);
+    if (!data || data.length === 0) {
+      return fail("Not saved: you do not have permission to change these costs.");
+    }
   }
 
   revalidatePath(`/engagements/${engagementId}/work`);
@@ -232,34 +270,51 @@ export async function saveEngagement(
   const detail = await getEngagement(engagementId);
   if (!detail) return fail("Engagement not found, or not yours.");
 
-  const clientName = String(formData.get("client_name") ?? "").trim();
+  const clientName = str(formData, "client_name");
   if (!clientName) return fail("Client name is required.");
 
-  const deliveryDate = String(formData.get("delivery_date") ?? "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
+  // A closed deal can have no date yet. The box must be ticked to save
+  // without one, so a blank is a decision and not an accident.
+  const deliveryDate = str(formData, "delivery_date");
+  const datePending = formData.get("date_pending") === "on";
+  if (deliveryDate && !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
     return fail("Delivery date must be a real date.");
   }
+  if (!deliveryDate && !datePending) {
+    return fail("Either give a delivery date or tick \"date not yet agreed\".");
+  }
 
-  const status = String(formData.get("status") ?? "").trim();
+  const status = str(formData, "status");
   if (!ENGAGEMENT_STATUSES.includes(status as EngagementStatus)) {
     return fail(`unknown status "${status}"`);
   }
 
-  const read = readParams(detail.program, formData, clientName, detail.row.params as Record<string, unknown>);
-  if ("error" in read) return fail(read.error);
-  const params = read.value;
+  const attendeeRaw = str(formData, "attendee_count");
+  const attendeeCount = attendeeRaw === "" ? null : Number(attendeeRaw);
+  if (attendeeCount !== null && (!Number.isInteger(attendeeCount) || attendeeCount < 0)) {
+    return fail("Attendee count must be a whole number.");
+  }
 
-  // Prove the new parameters actually generate before writing them, so a bad
-  // combination is rejected here rather than breaking every page that reads it.
-  try {
-    generateEngagement(
-      detail.program,
-      params as EngagementParams,
-      deliveryDate,
-      detail.row.ros_overrides,
-    );
-  } catch (e) {
-    return fail(e instanceof Error ? e.message : "Those parameters do not generate a timeline.");
+  let params: Record<string, unknown> = detail.row.params as Record<string, unknown>;
+  if (detail.program) {
+    const read = readParams(detail.program, formData, clientName, params);
+    if ("error" in read) return fail(read.error);
+    params = read.value;
+
+    // Prove the new parameters actually generate before writing them, so a bad
+    // combination is rejected here rather than breaking every page that reads it.
+    if (deliveryDate) {
+      try {
+        generateEngagement(
+          detail.program,
+          params as EngagementParams,
+          deliveryDate,
+          detail.row.ros_overrides,
+        );
+      } catch (e) {
+        return fail(e instanceof Error ? e.message : "Those parameters do not generate a timeline.");
+      }
+    }
   }
 
   const supabase = await createClient();
@@ -267,12 +322,18 @@ export async function saveEngagement(
     .from("engagements")
     .update({
       client_name: clientName,
-      delivery_date: deliveryDate,
+      delivery_date: deliveryDate || null,
+      date_pending: !deliveryDate,
       status: status as EngagementStatus,
       params,
-      venue_name: String(formData.get("venue_name") ?? "").trim() || null,
-      venue_address: String(formData.get("venue_address") ?? "").trim() || null,
-      notes: String(formData.get("notes") ?? "").trim() || null,
+      venue_name: str(formData, "venue_name") || null,
+      venue_address: str(formData, "venue_address") || null,
+      event_city: str(formData, "event_city") || null,
+      attendee_count: attendeeCount,
+      charity_partner: str(formData, "charity_partner") || null,
+      charity_confirmed: formData.get("charity_confirmed") === "on",
+      lead_name: str(formData, "lead_name") || null,
+      notes: str(formData, "notes") || null,
       updated_at: new Date().toISOString(),
     })
     .eq("id", engagementId)
@@ -281,6 +342,19 @@ export async function saveEngagement(
   if (error) return fail(error.message);
   if (!data || data.length === 0) {
     return fail("Not saved: only the owner can change an engagement.");
+  }
+
+  if (!detail.program || !deliveryDate) {
+    revalidatePath(`/engagements/${engagementId}`);
+    revalidatePath(`/engagements/${engagementId}/work`);
+    revalidatePath(`/engagements/${engagementId}/edit`);
+    revalidatePath("/");
+    return {
+      ok: true,
+      message: !detail.program
+        ? "Saved. No tasks until a service is chosen below."
+        : "Saved. No tasks until a delivery date is set.",
+    };
   }
 
   try {
@@ -309,7 +383,7 @@ export async function regenerate(engagementId: string): Promise<ActionResult> {
     revalidatePath("/");
     return {
       ok: true,
-      message: `Regenerated: ${counts.tasks} tasks, ${counts.resources} resource slots, ${counts.costs} cost lines.`,
+      message: `Regenerated: ${counts.tasks} tasks, ${counts.resources} resource slots, ${counts.costs} cost lines, ${counts.materials} material lines.`,
     };
   } catch (e) {
     return fail(e instanceof Error ? e.message : "Regeneration failed.");
@@ -483,14 +557,224 @@ export async function removeStaff(
   staffId: string,
 ): Promise<ActionResult> {
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("engagement_staff")
     .delete()
     .eq("id", staffId)
-    .eq("engagement_id", engagementId);
+    .eq("engagement_id", engagementId)
+    .select("id");
 
   if (error) return fail(error.message);
+  if (!data || data.length === 0) {
+    return fail("Not removed: you do not have permission to change the crew.");
+  }
   revalidatePath(`/engagements/${engagementId}/work`);
   revalidatePath(`/engagements/${engagementId}`);
+  return { ok: true };
+}
+
+// ------------------------------------------------------------- HubSpot ----
+
+/**
+ * Pull Closed Won deals from HubSpot now. Owner only: RLS refuses the
+ * sync_runs insert for anyone else and the report says so.
+ */
+export async function syncNow(): Promise<ActionResult> {
+  const profile = await currentProfile();
+  if (profile?.role !== "owner") return fail("Only the owner can pull from HubSpot.");
+
+  const supabase = await createClient();
+  const report = await syncFromHubSpot(supabase, { runBy: profile.id });
+  revalidatePath("/");
+
+  if (report.status === "failed") return fail(`Pull failed: ${report.error}`);
+
+  // New engagements need their tasks built. Materialize each that can be;
+  // ones that cannot are already exceptions on the board.
+  const { data: fresh } = await supabase
+    .from("engagements")
+    .select("id")
+    .not("program_id", "is", null)
+    .not("delivery_date", "is", null)
+    .in("status", ["planning", "confirmed"]);
+  let built = 0;
+  const problems: string[] = [];
+  for (const e of fresh ?? []) {
+    try {
+      await materializeEngagement(e.id);
+      built++;
+    } catch (err) {
+      problems.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  revalidatePath("/");
+
+  const parts = [
+    `${report.dealsSeen} closed deals`,
+    `${report.created} new`,
+    `${report.updated} updated`,
+    report.skipped ? `${report.skipped} skipped (coaching, kits, other)` : null,
+    `${built} timelines built`,
+  ].filter(Boolean);
+  const attention = [...report.notes, ...problems];
+  return {
+    ok: true,
+    message:
+      parts.join(", ") +
+      (attention.length ? `. Needs attention: ${attention.slice(0, 6).join("; ")}${attention.length > 6 ? "; and more" : ""}.` : "."),
+  };
+}
+
+// ----------------------------------------------------------- materials ----
+
+export async function saveMaterial(
+  engagementId: string,
+  materialId: string,
+  formData: FormData,
+): Promise<ActionResult> {
+  const state = str(formData, "state");
+  if (!MATERIAL_STATES.includes(state as MaterialState)) return fail(`unknown state "${state}"`);
+
+  const cost = money(str(formData, "cost"));
+  if (cost !== null && typeof cost === "object") return fail(cost.error);
+  const neededBy = isoDate(str(formData, "needed_by"));
+  if (neededBy !== null && typeof neededBy === "object") return fail(neededBy.error);
+  const orderDate = isoDate(str(formData, "order_date"));
+  if (orderDate !== null && typeof orderDate === "object") return fail(orderDate.error);
+  const qtyRaw = str(formData, "quantity");
+  const quantity = qtyRaw === "" ? null : Number(qtyRaw);
+  if (quantity !== null && !Number.isFinite(quantity)) return fail("Quantity must be a number.");
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("engagement_materials")
+    .update({
+      quantity,
+      unit: str(formData, "unit") || null,
+      vendor: str(formData, "vendor") || null,
+      state: state as MaterialState,
+      needed_by: neededBy,
+      order_date: orderDate,
+      tracking_number: str(formData, "tracking_number") || null,
+      carrier: str(formData, "carrier") || null,
+      tracking_url: str(formData, "tracking_url") || null,
+      cost,
+      note: str(formData, "note") || null,
+    })
+    .eq("id", materialId)
+    .eq("engagement_id", engagementId)
+    .select("id");
+
+  if (error) return fail(error.message);
+  if (!data || data.length === 0) {
+    return fail("Not saved: you do not have permission to change this material.");
+  }
+  revalidatePath(`/engagements/${engagementId}/work`);
+  revalidatePath("/");
+  return { ok: true };
+}
+
+export async function addMaterial(engagementId: string, formData: FormData): Promise<ActionResult> {
+  const item = str(formData, "item");
+  if (!item) return fail("Name the item.");
+  const qtyRaw = str(formData, "quantity");
+  const quantity = qtyRaw === "" ? null : Number(qtyRaw);
+  if (quantity !== null && !Number.isFinite(quantity)) return fail("Quantity must be a number.");
+  const neededBy = isoDate(str(formData, "needed_by"));
+  if (neededBy !== null && typeof neededBy === "object") return fail(neededBy.error);
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("engagement_materials")
+    .insert({
+      engagement_id: engagementId,
+      item,
+      quantity,
+      unit: str(formData, "unit") || null,
+      vendor: str(formData, "vendor") || null,
+      needed_by: neededBy,
+      note: str(formData, "note") || null,
+    })
+    .select("id");
+  if (error) return fail(error.message);
+  if (!data || data.length === 0) {
+    return fail("Not added: you do not have permission to add materials here.");
+  }
+  revalidatePath(`/engagements/${engagementId}/work`);
+  revalidatePath("/");
+  return { ok: true, message: `${item} added.` };
+}
+
+export async function removeMaterial(engagementId: string, materialId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("engagement_materials")
+    .delete()
+    .eq("id", materialId)
+    .eq("engagement_id", engagementId)
+    .select("id");
+  if (error) return fail(error.message);
+  if (!data || data.length === 0) return fail("Not removed: only the owner can delete a material line.");
+  revalidatePath(`/engagements/${engagementId}/work`);
+  revalidatePath("/");
+  return { ok: true };
+}
+
+// ------------------------------------------------------------ contacts ----
+
+export async function addContact(engagementId: string, formData: FormData): Promise<ActionResult> {
+  const name = str(formData, "name");
+  if (!name) return fail("A name is required.");
+  const kind = str(formData, "kind") || "other";
+  if (!CONTACT_KINDS.includes(kind as ContactKind)) return fail(`unknown contact kind "${kind}"`);
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("engagement_contacts")
+    .insert({
+      engagement_id: engagementId,
+      kind: kind as ContactKind,
+      name,
+      email: str(formData, "email") || null,
+      phone: str(formData, "phone") || null,
+      title: str(formData, "title") || null,
+      organization: str(formData, "organization") || null,
+      notes: str(formData, "notes") || null,
+    })
+    .select("id");
+  if (error) return fail(error.message);
+  if (!data || data.length === 0) return fail("Not added: you do not have permission to add contacts here.");
+  revalidatePath(`/engagements/${engagementId}/work`);
+  revalidatePath(`/engagements/${engagementId}`);
+  return { ok: true, message: `${name} added.` };
+}
+
+export async function removeContact(engagementId: string, contactId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("engagement_contacts")
+    .delete()
+    .eq("id", contactId)
+    .eq("engagement_id", engagementId)
+    .select("id");
+  if (error) return fail(error.message);
+  if (!data || data.length === 0) return fail("Not removed: only the owner can delete a contact.");
+  revalidatePath(`/engagements/${engagementId}/work`);
+  revalidatePath(`/engagements/${engagementId}`);
+  return { ok: true };
+}
+
+/** Mark a past-dated engagement delivered from the dashboard. Owner only by RLS. */
+export async function markDelivered(engagementId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("engagements")
+    .update({ status: "delivered", updated_at: new Date().toISOString() })
+    .eq("id", engagementId)
+    .select("id");
+  if (error) return fail(error.message);
+  if (!data || data.length === 0) return fail("Not changed: only the owner can mark an engagement delivered.");
+  revalidatePath("/");
+  revalidatePath(`/engagements/${engagementId}/work`);
   return { ok: true };
 }

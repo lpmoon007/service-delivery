@@ -17,7 +17,7 @@ export default async function DocumentPage({
   if (!isSupabaseConfigured) notFound();
 
   const detail = await getEngagement(id);
-  if (!detail) notFound();
+  if (!detail || !detail.generated) notFound();
 
   const doc = findDocument(detail.generated, docKey);
   if (!doc) notFound();
@@ -25,7 +25,7 @@ export default async function DocumentPage({
   return (
     <>
       <nav className="crumbs no-print">
-        <Link href="/">Engagements</Link> / <Link href={`/engagements/${id}/work`}>Tasks</Link> /{" "}
+        <Link href="/">Board</Link> / <Link href={`/engagements/${id}/work`}>Tasks</Link> /{" "}
         {doc.title}
       </nav>
       <DocumentView doc={doc} />
