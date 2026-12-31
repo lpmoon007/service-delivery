@@ -504,20 +504,43 @@ export async function setProgram(
     .eq("engagement_id", engagementId);
   if (delErr) return fail(`Service changed, but clearing old tasks failed: ${delErr.message}`);
 
-  try {
-    await materializeEngagement(engagementId);
-  } catch (e) {
-    return fail(
-      `Service changed, but generating the new timeline failed: ${
-        e instanceof Error ? e.message : "unknown error"
-      }. The parameters the new service needs are probably missing; fill them in and save.`,
-    );
-  }
-
   revalidatePath(`/engagements/${engagementId}`);
   revalidatePath(`/engagements/${engagementId}/work`);
   revalidatePath(`/engagements/${engagementId}/edit`);
-  return { ok: true, message: "Service changed and timeline rebuilt." };
+  revalidatePath("/");
+
+  // The service is set either way. What follows is whether a timeline could
+  // be built from the inputs on file. Usually not, right after a change: the
+  // new service asks for counts the old one did not. That is a to-do, not a
+  // failure, and the message names the fields.
+  const { data: programRow } = await supabase
+    .from("programs")
+    .select("name, definition")
+    .eq("id", programId)
+    .maybeSingle();
+  const program = programRow?.definition as unknown as Program | undefined;
+  const detail = await getEngagement(engagementId);
+  const have = (detail?.row.params ?? {}) as Record<string, unknown>;
+  const missing = (program?.parameters ?? [])
+    .filter((p) => p.required && have[p.key] === undefined && !(p.key === "participants" && detail?.row.attendee_count))
+    .map((p) => p.label);
+  const name = programRow?.name ?? "the new service";
+
+  if (!detail?.row.delivery_date) {
+    return { ok: true, message: `Service set to ${name}. The timeline is built once a delivery date is set.` };
+  }
+  if (missing.length > 0) {
+    return {
+      ok: true,
+      message: `Service set to ${name}. Reload this page, fill in ${missing.join(", ")} under the ${name} parameters, and press Save and regenerate.`,
+    };
+  }
+  try {
+    await materializeEngagement(engagementId);
+  } catch (e) {
+    return fail(`Service set to ${name}, but the timeline did not build: ${e instanceof Error ? e.message : "unknown error"}`);
+  }
+  return { ok: true, message: `Service set to ${name} and timeline rebuilt.` };
 }
 
 /** Add someone to the delivery crew. */

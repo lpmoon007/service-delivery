@@ -6,6 +6,7 @@ import { createEngagement } from "@/lib/actions";
 import type { ProgramChoice } from "@/lib/db";
 import { Feedback, useAction } from "./ActionFeedback";
 import { ProgramParamFields } from "./ProgramParamFields";
+import { VenueFields } from "./VenueFields";
 
 /**
  * Add a client: name them, pick the service, set the date, answer whatever that
@@ -65,14 +66,7 @@ export function NewEngagementForm({ programs }: { programs: ProgramChoice[] }) {
           </span>
           <input type="date" name="delivery_date" required disabled={pending} />
         </label>
-        <label>
-          <span>Venue name</span>
-          <input name="venue_name" disabled={pending} />
-        </label>
-        <label>
-          <span>Venue address</span>
-          <input name="venue_address" disabled={pending} />
-        </label>
+        <VenueFields name="" address="" disabled={pending} />
         <label>
           <span>HubSpot deal id</span>
           <input name="hubspot_deal_id" disabled={pending} />
