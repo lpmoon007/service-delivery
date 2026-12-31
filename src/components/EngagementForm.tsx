@@ -8,6 +8,7 @@ import type { EngagementRow, EngagementStatus } from "@/lib/db-types";
 import type { Program } from "@/lib/types";
 import { Feedback, useAction } from "./ActionFeedback";
 import { ProgramParamFields } from "./ProgramParamFields";
+import { VenueFields } from "./VenueFields";
 
 const STATUSES: EngagementStatus[] = [
   "planning",
@@ -104,14 +105,7 @@ export function EngagementForm({
             <span>Participants</span>
             <input name="attendee_count" className="num" inputMode="numeric" defaultValue={row.attendee_count ?? ""} />
           </label>
-          <label>
-            <span>Venue name</span>
-            <input name="venue_name" defaultValue={row.venue_name ?? ""} />
-          </label>
-          <label>
-            <span>Venue address</span>
-            <input name="venue_address" defaultValue={row.venue_address ?? ""} />
-          </label>
+          <VenueFields name={row.venue_name} address={row.venue_address} />
           <label>
             <span>Charity partner</span>
             <input name="charity_partner" defaultValue={row.charity_partner ?? ""} />

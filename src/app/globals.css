@@ -149,3 +149,14 @@ table.cal td.t{width:110px}
 .kv div span{display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
 .err{border-left:4px solid #b3261e;background:#fbe4e4;padding:12px 14px;margin:0 0 16px}
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .err{background:#3a1f1f} }
+
+/* ------------------------------------------------------------ lookup ---- */
+.lookup{position:relative}
+.lookup-list{position:absolute;z-index:20;left:0;right:0;top:100%;margin:2px 0 0;padding:0;
+  list-style:none;background:var(--paper);border:1px solid var(--line);border-radius:5px;
+  box-shadow:0 6px 18px rgba(0,0,0,.12);max-height:280px;overflow:auto}
+.lookup-list li button{display:block;width:100%;text-align:left;background:none;color:var(--ink);
+  border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 10px;font-weight:normal;cursor:pointer}
+.lookup-list li:last-child button{border-bottom:0}
+.lookup-list li button:hover,.lookup-list li button:focus-visible{background:var(--band)}
+.lookup-list .det{display:block;padding:0}
